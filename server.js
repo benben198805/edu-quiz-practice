@@ -3,12 +3,11 @@ const crypto = require("crypto");
 const express = require("express");
 const { Op, fn, col, literal } = require("sequelize");
 const {
-  sequelize, Paper, Question, Attempt, Answer,
+  sequelize, Paper, PaperCategory, Question, Attempt, Answer,
   WrongQuestion, ReviewSession, ReviewItem,
 } = require("./db");
 const { nowLocal } = require("./db/time");
 
-const PAPER_CATEGORIES = ["进阶版", "高阶版", "冲刺", "真题"];
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -33,18 +32,48 @@ function roundScore(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
 }
 
-function normalizePaperCategory(value) {
-  if (value === undefined || value === null || value === "") return null;
+function normalizeCategoryName(value) {
+  if (value === null || value === "") return null;
   if (typeof value !== "string") return undefined;
-  const category = value.trim();
-  if (!category) return null;
-  return PAPER_CATEGORIES.includes(category) ? category : undefined;
+  const name = value.trim();
+  if (!name) return null;
+  return [...name].length <= 50 ? name : undefined;
+}
+
+function normalizeCategoryId(value) {
+  if (value === null || value === "") return null;
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : undefined;
 }
 
 /* ---------- 健康检查（云托管探针可用） ---------- */
 app.get("/api/health", asyncHandler(async (req, res) => {
   await sequelize.authenticate();
   res.json({ ok: true });
+}));
+
+app.get("/api/paper-categories", asyncHandler(async (req, res) => {
+  const rows = await PaperCategory.findAll({
+    attributes: ["id", "name"],
+    order: [["name", "ASC"]],
+    raw: true,
+  });
+  res.json(rows);
+}));
+
+app.post("/api/paper-categories", asyncHandler(async (req, res) => {
+  const name = normalizeCategoryName(req.body && req.body.name);
+  if (name === undefined) return res.status(400).json({ error: "分类名称不能超过 50 字" });
+  if (!name) return res.status(400).json({ error: "请输入分类名称" });
+  try {
+    const category = await PaperCategory.create({ name, created_at: nowLocal() });
+    res.status(201).json({ id: category.id, name: category.name });
+  } catch (err) {
+    if (err.name === "SequelizeUniqueConstraintError") {
+      return res.status(409).json({ error: "分类名称已存在，请从已有分类中选择" });
+    }
+    throw err;
+  }
 }));
 
 /* ---------- 套题列表（含答题历史数） ---------- */
@@ -54,7 +83,8 @@ app.get("/api/papers", asyncHandler(async (req, res) => {
       "id",
       "name",
       "description",
-      "category",
+      "category_id",
+      [literal("(SELECT pc.name FROM paper_categories pc WHERE pc.id = Paper.category_id)"), "category"],
       "created_at",
       [literal("(SELECT COUNT(*) FROM questions q WHERE q.paper_id = Paper.id)"), "question_count"],
       [literal("(SELECT COALESCE(SUM(q.score), 0) FROM questions q WHERE q.paper_id = Paper.id)"), "max_score"],
@@ -108,11 +138,15 @@ app.post("/api/papers/import", asyncHandler(async (req, res) => {
   const body = req.body || {};
   const name = String(body.name || "").trim();
   const description = String(body.description || "").trim();
-  const hasCategory = Object.prototype.hasOwnProperty.call(body, "category");
-  const category = normalizePaperCategory(body.category);
-  if (hasCategory && category === undefined) {
-    return res.status(400).json({ error: `分类必须是：${PAPER_CATEGORIES.join(" / ")}` });
+  const hasCategoryId = Object.prototype.hasOwnProperty.call(body, "categoryId");
+  const hasCategoryName = Object.prototype.hasOwnProperty.call(body, "category");
+  if (hasCategoryId && hasCategoryName) {
+    return res.status(400).json({ error: "分类只能通过 id 或名称指定一种" });
   }
+  const categoryId = hasCategoryId ? normalizeCategoryId(body.categoryId) : undefined;
+  const categoryName = hasCategoryName ? normalizeCategoryName(body.category) : undefined;
+  if (hasCategoryId && categoryId === undefined) return res.status(400).json({ error: "分类 id 无效" });
+  if (hasCategoryName && categoryName === undefined) return res.status(400).json({ error: "分类名称不能超过 50 字" });
   if (!name) return res.status(400).json({ error: "请填写套题名称" });
   if (name.length > 100) return res.status(400).json({ error: "套题名称过长（最多 100 字）" });
 
@@ -126,21 +160,40 @@ app.post("/api/papers/import", asyncHandler(async (req, res) => {
   }
 
   try {
-    const result = await sequelize.transaction(async transaction => {
-      let paper = await Paper.findOne({ where: { name }, transaction });
-      const created = !paper;
+      const result = await sequelize.transaction(async transaction => {
+        let resolvedCategoryId = null;
+        if (hasCategoryId) {
+          resolvedCategoryId = categoryId;
+          if (categoryId !== null && !(await PaperCategory.findByPk(categoryId, { transaction }))) {
+            const error = new Error("分类不存在");
+            error.status = 400;
+            throw error;
+          }
+        } else if (hasCategoryName && categoryName) {
+          let category = await PaperCategory.findOne({ where: { name: categoryName }, transaction });
+          if (!category) {
+            category = await PaperCategory.create({ name: categoryName, created_at: nowLocal() }, { transaction });
+          }
+          resolvedCategoryId = category.id;
+        }
 
-      if (paper) {
-        const updates = {};
-        if (description) updates.description = description;
-        if (hasCategory) updates.category = category;
-        if (Object.keys(updates).length) await paper.update(updates, { transaction });
-      } else {
-        paper = await Paper.create(
-          { name, description, category: hasCategory ? category : null, created_at: nowLocal() },
-          { transaction }
-        );
-      }
+        let paper = await Paper.findOne({ where: { name }, transaction });
+        const created = !paper;
+
+        if (paper) {
+          const updates = {};
+          if (description) updates.description = description;
+          if (hasCategoryId || hasCategoryName) updates.category_id = resolvedCategoryId;
+          if (Object.keys(updates).length) await paper.update(updates, { transaction });
+        } else {
+          paper = await Paper.create(
+            { name, description, category_id: hasCategoryId || hasCategoryName ? resolvedCategoryId : null, created_at: nowLocal() },
+            { transaction }
+          );
+        }
+        const category = paper.category_id
+          ? await PaperCategory.findByPk(paper.category_id, { transaction })
+          : null;
 
       const rows = questions.map((q, index) => ({
         paper_id: paper.id,
@@ -165,7 +218,7 @@ app.post("/api/papers/import", asyncHandler(async (req, res) => {
         transaction,
       });
 
-      return { paperId: paper.id, created, category: paper.category || null };
+        return { paperId: paper.id, created, categoryId: paper.category_id || null, category: category ? category.name : null };
     });
 
     res.json({
@@ -174,9 +227,14 @@ app.post("/api/papers/import", asyncHandler(async (req, res) => {
       name,
       created: result.created,
       questionCount: questions.length,
+      category_id: result.categoryId,
       category: result.category,
     });
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    if (err.name === "SequelizeUniqueConstraintError") {
+      return res.status(409).json({ error: "分类名称已存在，请从已有分类中选择" });
+    }
     return res.status(500).json({ error: "导入失败：" + err.message });
   }
 }));
@@ -273,18 +331,17 @@ app.patch("/api/papers/:id/category", asyncHandler(async (req, res) => {
   if (!paperId) return res.status(400).json({ error: "缺少套题 id" });
 
   const body = req.body || {};
-  if (!Object.prototype.hasOwnProperty.call(body, "category")) {
+  if (!Object.prototype.hasOwnProperty.call(body, "categoryId")) {
     return res.status(400).json({ error: "缺少分类" });
   }
-  const category = normalizePaperCategory(body.category);
-  if (category === undefined) {
-    return res.status(400).json({ error: `分类必须是：${PAPER_CATEGORIES.join(" / ")}，或为空` });
-  }
-
+  const categoryId = normalizeCategoryId(body.categoryId);
+  if (categoryId === undefined) return res.status(400).json({ error: "分类 id 无效" });
   const paper = await Paper.findByPk(paperId);
   if (!paper) return res.status(404).json({ error: "套题不存在" });
-  await paper.update({ category });
-  res.json({ ok: true, paperId, category });
+  const category = categoryId === null ? null : await PaperCategory.findByPk(categoryId);
+  if (categoryId !== null && !category) return res.status(400).json({ error: "分类不存在" });
+  await paper.update({ category_id: categoryId });
+  res.json({ ok: true, paperId, category_id: categoryId, category: category ? category.name : null });
 }));
 
 /* ---------- 删除套题（题目删除，历史快照保留） ---------- */
@@ -420,10 +477,21 @@ async function collectWrongAnswers(attempt, transaction) {
     transaction,
   });
   const now = nowLocal();
+  const paper = await Paper.findOne({
+    where: { name: attempt.paper_name },
+    attributes: ["category_id"],
+    raw: true,
+    transaction,
+  });
+  const category = paper && paper.category_id
+    ? await PaperCategory.findByPk(paper.category_id, { transaction })
+    : null;
+  const categoryName = category ? category.name : null;
 
   for (const row of rows) {
     const snapshot = {
       paper_id: attempt.paper_id,
+      category_name: categoryName,
       type: row.type,
       score: row.score,
       material: row.material,
@@ -487,15 +555,29 @@ async function refreshAttempt(attemptId, transaction) {
 app.get("/api/attempts", asyncHandler(async (req, res) => {
   const [rows, papers] = await Promise.all([
     Attempt.findAll({ order: [["id", "DESC"]], raw: true }),
-    Paper.findAll({ attributes: ["name", "category"], raw: true }),
+    Paper.findAll({
+      attributes: [
+        "name",
+        "category_id",
+        [literal("(SELECT pc.name FROM paper_categories pc WHERE pc.id = Paper.category_id)"), "category"],
+      ],
+      raw: true,
+    }),
   ]);
-  const categoriesByName = new Map(papers.map(paper => [paper.name, paper.category || null]));
+  const categoriesByName = new Map(papers.map(paper => [paper.name, {
+    id: paper.category_id || null,
+    name: paper.category || null,
+  }]));
 
-  res.json(rows.map(row => ({
-    ...row,
-    paper_exists: categoriesByName.has(row.paper_name) ? 1 : 0,
-    paper_category: categoriesByName.get(row.paper_name) || null,
-  })));
+  res.json(rows.map(row => {
+    const paper = categoriesByName.get(row.paper_name);
+    return {
+      ...row,
+      paper_exists: paper ? 1 : 0,
+      paper_category_id: paper ? paper.id : null,
+      paper_category: paper ? paper.name : null,
+    };
+  }));
 }));
 
 /* ---------- 删除一条历史记录 ---------- */
@@ -672,6 +754,7 @@ async function buildReviewPayload(sessionId, transaction) {
         position: item.position,
         paper_id: row.paper_id,
         paper_name: row.paper_name,
+        category_name: row.category_name || null,
         seq: row.seq,
         type: row.type,
         score: row.score,

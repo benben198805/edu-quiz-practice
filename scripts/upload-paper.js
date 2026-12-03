@@ -5,7 +5,6 @@ const path = require("path");
 
 const DEFAULT_BASE_URL = "https://express-5tx0-349536-13-1534869626.sh.run.tcloudbase.com";
 const BODY_LIMIT = 8 * 1024 * 1024; // server.js: express.json({ limit: "8mb" })
-const PAPER_CATEGORIES = ["进阶版", "高阶版", "冲刺", "真题"];
 
 function usage() {
   console.log(`用法：
@@ -14,7 +13,7 @@ function usage() {
 选项：
   --name <名称>          套题名称；文件为 { name, ... } 对象时可省略
   --description <描述>   套题描述；文件里有 description 时以本参数为准
-  --category <分类>      分类：${PAPER_CATEGORIES.join(" / ")}；不指定则保留原分类
+  --category <分类>      分类名称；新分类在导入时自动创建，不指定则保留原分类
   --base-url <地址>      线上服务地址，默认 ${DEFAULT_BASE_URL}
                          （也可用环境变量 EDUQUIZ_BASE_URL）
   --timeout <秒>         请求超时，默认 120
@@ -196,9 +195,7 @@ async function main() {
   const category = String(opts.category != null ? opts.category : normalized.category).trim();
   if (!name) fail("缺少套题名称（用 --name 指定，或文件里提供 name）");
   if ([...name].length > 100) fail("套题名称过长（最多 100 字）");
-  if (category && !PAPER_CATEGORIES.includes(category)) {
-    fail(`分类必须是：${PAPER_CATEGORIES.join(" / ")}`);
-  }
+  if ([...category].length > 50) fail("分类名称不能超过 50 字");
   if (!Array.isArray(normalized.questions) || normalized.questions.length === 0) {
     fail("题目数组（questions）为空或不是数组");
   }

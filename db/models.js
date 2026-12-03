@@ -10,11 +10,20 @@ function timestamp(allowNull = false) {
   return { type: DataTypes.STRING(19), allowNull };
 }
 
+const PaperCategory = sequelize.define("PaperCategory", {
+  id: { type: DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
+  name: { type: DataTypes.STRING(50), allowNull: false, unique: true },
+  created_at: timestamp(),
+}, {
+  tableName: "paper_categories",
+  timestamps: false,
+});
+
 const Paper = sequelize.define("Paper", {
   id: { type: DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
   name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
   description: { type: DataTypes.TEXT, allowNull: true },
-  category: { type: DataTypes.STRING(32), allowNull: true },
+  category_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
   created_at: timestamp(),
 }, {
   tableName: "papers",
@@ -87,11 +96,15 @@ Answer.belongsTo(Attempt, { foreignKey: "attempt_id", as: "attempt" });
 Question.hasMany(Answer, { foreignKey: "question_id", as: "answers" });
 Answer.belongsTo(Question, { foreignKey: "question_id", as: "question" });
 
+PaperCategory.hasMany(Paper, { foreignKey: "category_id", as: "papers" });
+Paper.belongsTo(PaperCategory, { foreignKey: "category_id", as: "category" });
+
 /* 错题集：独立快照，不依赖 questions / answers，删套题或历史后仍可复习。 */
 const WrongQuestion = sequelize.define("WrongQuestion", {
   id: { type: DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
   paper_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true },
   paper_name: { type: DataTypes.STRING(100), allowNull: false },
+  category_name: { type: DataTypes.STRING(50), allowNull: true },
   seq: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
   type: { type: DataTypes.STRING(16), allowNull: false },
   score: { type: DataTypes.DOUBLE, allowNull: false },
@@ -146,4 +159,4 @@ ReviewItem.belongsTo(ReviewSession, { foreignKey: "session_id", as: "session" })
 WrongQuestion.hasMany(ReviewItem, { foreignKey: "wrong_question_id", as: "review_items" });
 ReviewItem.belongsTo(WrongQuestion, { foreignKey: "wrong_question_id", as: "wrong_question" });
 
-module.exports = { Paper, Question, Attempt, Answer, WrongQuestion, ReviewSession, ReviewItem };
+module.exports = { PaperCategory, Paper, Question, Attempt, Answer, WrongQuestion, ReviewSession, ReviewItem };
