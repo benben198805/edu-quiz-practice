@@ -62,6 +62,12 @@
 
   /* ===== 套题卡片网格 ===== */
   .paper-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;}
+  .paper-category-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
+  .paper-category-toolbar label{font-size:13px;font-weight:700;color:#374151;display:flex;align-items:center;gap:8px;}
+  .paper-category-group{margin-bottom:20px;}
+  .paper-category-heading{font-size:15px;margin:0 0 10px;padding-bottom:7px;border-bottom:1px solid var(--border);}
+  .paper-category-editor{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);}
+  .paper-category-editor select{font-size:12px;padding:5px 7px;}
   .paper-card{
     border:1px solid var(--border);border-radius:12px;padding:16px;background:#fff;
     display:flex;flex-direction:column;gap:9px;transition:all .15s ease;
@@ -77,6 +83,7 @@
   .paper-card .enter-hint{font-size:12.5px;font-weight:700;color:var(--primary);}
   .link-btn{background:none;border:none;padding:0;color:var(--primary);font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:underline;}
   .tag-deleted{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;background:#f3f4f6;color:#6b7280;margin-left:6px;}
+  .paper-category-tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11px;background:#eef2ff;color:#4258a5;margin-left:7px;}
 
   /* ===== 套题管理 / 导入 ===== */
   .card-h{font-size:16px;font-weight:800;margin-bottom:6px;}
@@ -160,6 +167,10 @@
     border-radius:9px;background:#fff;color:var(--text);max-width:100%;
   }
   .select-input:focus{outline:none;border-color:var(--primary);}
+#paperCategoryFilter,
+#manageCategoryFilter,
+#historyCategoryFilter{min-width:180px;}
+#historyPaperFilter{min-width:220px;}
 
   .history-item{
     border:1px solid var(--border);border-radius:12px;padding:14px 16px;
@@ -422,6 +433,14 @@
     .topbar{gap:6px;padding:7px 8px;flex-wrap:nowrap;}
     .topbar .brand,.topbar .spacer,#navCtx{display:none;}
     .nav-btn{flex:1 1 0;min-width:0;padding:6px 4px;font-size:12.5px;white-space:nowrap;text-align:center;}
+    .paper-category-toolbar label,
+    #viewHistory .history-toolbar label{
+      flex:1 1 100%;flex-direction:column;align-items:stretch;
+    }
+    .paper-category-toolbar .select-input,
+    #viewHistory .history-toolbar .select-input{
+      width:100%;min-width:0;
+    }
   }
   @media (max-width:520px){
     body{padding:14px 8px 50px;}
@@ -463,13 +482,37 @@
 
     <!-- 套题列表 -->
     <div id="viewPapers">
-      <div class="card"><div id="papersList" class="paper-grid"></div></div>
+      <div class="card">
+        <div class="paper-category-toolbar">
+          <label>分类筛选：
+            <select class="select-input" id="paperCategoryFilter">
+              <option value="">全部分类</option>
+              <option value="进阶版">进阶版</option>
+              <option value="高阶版">高阶版</option>
+              <option value="冲刺">冲刺</option>
+              <option value="真题">真题</option>
+              <option value="__uncategorized__">未分类</option>
+            </select>
+          </label>
+        </div>
+        <div id="papersList"></div>
+      </div>
     </div>
 
     <!-- 答题历史 -->
     <div id="viewHistory" style="display:none;">
       <div class="card">
         <div class="history-toolbar">
+          <label>分类筛选：
+            <select class="select-input" id="historyCategoryFilter">
+              <option value="">全部分类</option>
+              <option value="进阶版">进阶版</option>
+              <option value="高阶版">高阶版</option>
+              <option value="冲刺">冲刺</option>
+              <option value="真题">真题</option>
+              <option value="__uncategorized__">未分类（含已删除）</option>
+            </select>
+          </label>
           <label>套题筛选：
             <select class="select-input" id="historyPaperFilter">
               <option value="">全部套题</option>
@@ -514,7 +557,19 @@
           <div class="card-h">全部套题</div>
           <button class="btn-primary btn-small" id="openImportBtn" type="button">＋ 导入套题</button>
         </div>
-        <div id="manageList" class="paper-grid"></div>
+        <div class="paper-category-toolbar">
+          <label>分类筛选：
+            <select class="select-input" id="manageCategoryFilter">
+              <option value="">全部分类</option>
+              <option value="进阶版">进阶版</option>
+              <option value="高阶版">高阶版</option>
+              <option value="冲刺">冲刺</option>
+              <option value="真题">真题</option>
+              <option value="__uncategorized__">未分类</option>
+            </select>
+          </label>
+        </div>
+        <div id="manageList"></div>
       </div>
     </div>
 
@@ -620,7 +675,7 @@
       <div>
         <h2 id="importModalTitle">导入套题</h2>
         <p class="hint" style="margin:6px 0 0;">
-          支持 <code>paper-01.json</code> 这样的题目数组，也支持 <code>{ name, description, questions }</code> 对象。
+          支持 <code>paper-01.json</code> 这样的题目数组，也支持 <code>{ name, description, category, questions }</code> 对象。
           同名套题会覆盖题目内容，已产生的答题历史不受影响（按当时的题目快照展示）。
         </p>
       </div>
@@ -632,6 +687,15 @@
       </label>
       <label>描述（可选）
         <input class="text-input" id="importDesc" type="text" placeholder="如：教育公共基础笔试 · 进阶版第11套">
+      </label>
+      <label>分类（可选）
+        <select class="select-input" id="importCategory">
+          <option value="">沿用现有分类；新套题保持未分类</option>
+          <option value="进阶版">进阶版</option>
+          <option value="高阶版">高阶版</option>
+          <option value="冲刺">冲刺</option>
+          <option value="真题">真题</option>
+        </select>
       </label>
       <label>题目文件（.json）
         <input id="importFile" type="file" accept=".json,application/json">
@@ -657,9 +721,14 @@
 const typeLabel = {judge:"判断题", single:"单选题", multi:"多项选择题", case:"案例分析题"};
 const typeBadgeClass = {judge:"judge", single:"single", multi:"multi", case:"case"};
 const letters = ["A","B","C","D","E"];
+const PAPER_CATEGORIES = ["进阶版", "高阶版", "冲刺", "真题"];
+const UNCATEGORIZED_CATEGORY = "__uncategorized__";
 const $ = id => document.getElementById(id);
 
 let PAPERS = [];
+let MANAGE_PAPERS = [];
+let paperCategoryFilter = "";
+let manageCategoryFilter = "";
 let currentPaper = null;
 let QUESTIONS = [];
 let GROUPS = [];
@@ -671,6 +740,7 @@ let currentFilter = "all";
 
 let HISTORY_ROWS = [];
 let historyFilter = "";
+let historyCategoryFilter = "";
 let detailPaper = null;
 let detailQuestions = [];
 let detailFilter = "all";
@@ -758,33 +828,50 @@ async function confirmLeaveQuiz(where){
 }
 
 /* ================= 套题列表 ================= */
+function renderPaperGroups(container, rows, categoryFilter, renderCard, emptyMessage){
+  container.innerHTML = "";
+  const groups = new Map(PAPER_CATEGORIES.map(category=>[category, []]));
+  groups.set("", []);
+  let visibleCount = 0;
+
+  rows.forEach(p=>{
+    const category = p.category || "";
+    const matches = !categoryFilter || (categoryFilter === UNCATEGORIZED_CATEGORY ? !category : category === categoryFilter);
+    if(!matches) return;
+    if(!groups.has(category)) groups.set(category, []);
+    groups.get(category).push(p);
+    visibleCount++;
+  });
+
+  if(!visibleCount){
+    const message = rows.length && categoryFilter ? "当前分类下暂无套题。" : emptyMessage;
+    container.innerHTML = `<div class="empty-hint">${message}</div>`;
+    return;
+  }
+
+  groups.forEach((papers, category)=>{
+    if(!papers.length) return;
+    const section = document.createElement("section");
+    section.className = "paper-category-group";
+    const heading = document.createElement("h3");
+    heading.className = "paper-category-heading";
+    heading.textContent = category || "未分类";
+    const grid = document.createElement("div");
+    grid.className = "paper-grid";
+    papers.forEach(p=>grid.appendChild(renderCard(p)));
+    section.append(heading, grid);
+    container.appendChild(section);
+  });
+}
+
 async function loadPapers(){
   $("loadingMask").classList.remove("hidden");
   $("navCtx").textContent = "";
   try{
     const res = await fetch("/api/papers");
     PAPERS = await res.json();
-    const box = $("papersList");
-    box.innerHTML = "";
-    if(!PAPERS.length){
-      box.innerHTML = `<div class="empty-hint">暂无套题，请到「套题管理」导入。</div>`;
-      return;
-    }
-    PAPERS.forEach(p=>{
-      const div = document.createElement("div");
-      div.className = "paper-card clickable";
-      div.innerHTML = `
-        <h3>${esc(p.name)}</h3>
-        <div class="desc">${esc(p.description || "")}</div>
-        <div class="stat-row">
-          <span class="stat">共 ${p.question_count} 题</span>
-          <span class="stat">满分 ${formatScore(p.max_score)} 分</span>
-        </div>
-        <div class="card-actions"><span class="enter-hint">开始练习 →</span></div>
-      `;
-      div.addEventListener("click", ()=>enterPaper(p.id));
-      box.appendChild(div);
-    });
+    $("paperCategoryFilter").value = paperCategoryFilter;
+    renderPaperList();
   }catch(err){
     $("papersList").innerHTML = `<div class="empty-hint">加载失败：${err.message}</div>`;
   }finally{
@@ -792,13 +879,32 @@ async function loadPapers(){
   }
 }
 
+function renderPaperList(){
+  renderPaperGroups($("papersList"), PAPERS, paperCategoryFilter, p=>{
+    const div = document.createElement("div");
+    div.className = "paper-card clickable";
+    div.innerHTML = `
+      <h3>${esc(p.name)}</h3>
+      <div class="desc">${esc(p.description || "")}</div>
+      <div class="stat-row">
+        <span class="stat">共 ${p.question_count} 题</span>
+        <span class="stat">满分 ${formatScore(p.max_score)} 分</span>
+      </div>
+      <div class="card-actions"><span class="enter-hint">开始练习 →</span></div>
+    `;
+    div.addEventListener("click", ()=>enterPaper(p.id));
+    return div;
+  }, "暂无套题，请到「套题管理」导入。");
+}
+
 /* ================= 套题管理 ================= */
 async function loadManage(){
   $("loadingMask").classList.remove("hidden");
   $("navCtx").textContent = "";
   try{
-    const rows = await fetch("/api/papers").then(r=>r.json());
-    renderManageGrid(rows);
+    MANAGE_PAPERS = await fetch("/api/papers").then(r=>r.json());
+    $("manageCategoryFilter").value = manageCategoryFilter;
+    renderManageGrid(MANAGE_PAPERS);
   }catch(err){
     $("manageList").innerHTML = `<div class="empty-hint">加载失败：${err.message}</div>`;
   }finally{
@@ -806,14 +912,15 @@ async function loadManage(){
   }
 }
 
+function categorySelectOptions(selectedCategory, emptyLabel = "未分类"){
+  return `<option value="">${esc(emptyLabel)}</option>` + PAPER_CATEGORIES.map(category=>
+    `<option value="${esc(category)}"${category === selectedCategory ? " selected" : ""}>${esc(category)}</option>`
+  ).join("");
+}
+
 function renderManageGrid(rows){
   const box = $("manageList");
-  box.innerHTML = "";
-  if(!rows.length){
-    box.innerHTML = `<div class="empty-hint">暂无套题，请在上方导入。</div>`;
-    return;
-  }
-  rows.forEach(p=>{
+  renderPaperGroups(box, rows, manageCategoryFilter, p=>{
     const card = document.createElement("div");
     card.className = "paper-card";
 
@@ -823,6 +930,16 @@ function renderManageGrid(rows){
     const desc = document.createElement("div");
     desc.className = "desc";
     desc.textContent = p.description || "";
+
+    const categoryControl = document.createElement("label");
+    categoryControl.className = "paper-category-editor";
+    categoryControl.appendChild(document.createTextNode("分类"));
+    const categorySelect = document.createElement("select");
+    categorySelect.className = "select-input";
+    categorySelect.innerHTML = categorySelectOptions(p.category || null);
+    categorySelect.value = p.category || "";
+    categorySelect.addEventListener("change", ()=>updatePaperCategory(p, categorySelect));
+    categoryControl.appendChild(categorySelect);
 
     const stats = document.createElement("div");
     stats.className = "stat-row";
@@ -842,6 +959,7 @@ function renderManageGrid(rows){
       btn.title = "查看该套题的答题历史";
       btn.addEventListener("click", ()=>{
         historyFilter = p.name;
+        historyCategoryFilter = "";
         setTab("history");
       });
       att.appendChild(btn);
@@ -868,10 +986,35 @@ function renderManageGrid(rows){
     delBtn.addEventListener("click", ()=>deletePaper(p, delBtn));
     actions.append(viewBtn, delBtn);
 
-    card.append(h3, desc, stats, att, actions);
-    box.appendChild(card);
-  });
+    card.append(h3, desc, categoryControl, stats, att, actions);
+    return card;
+  }, "暂无套题，请在上方导入。");
 }
+
+async function updatePaperCategory(p, select){
+  const previousCategory = p.category || null;
+  const nextCategory = select.value || null;
+  if(nextCategory === previousCategory) return;
+  select.disabled = true;
+  try{
+    const res = await fetch(`/api/papers/${p.id}/category`, {
+      method:"PATCH",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({category:nextCategory})
+    });
+    const data = await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.error || `分类更新失败（HTTP ${res.status}）`);
+    p.category = data.category || null;
+    PAPERS.forEach(paper=>{ if(paper.id === p.id) paper.category = p.category; });
+    showManageNotice(`已更新「${p.name}」分类：${p.category || "未分类"}。`);
+    renderManageGrid(MANAGE_PAPERS);
+  }catch(err){
+    select.disabled = false;
+    select.value = previousCategory || "";
+    alert("分类更新失败：" + err.message);
+  }
+}
+
 
 async function deletePaper(p, btn){
   const keepTip = p.attempt_count
@@ -1025,6 +1168,7 @@ function openImportModal(){
   $("importFile").value = "";
   $("importName").value = "";
   $("importDesc").value = "";
+  $("importCategory").value = "";
   $("importMsg").className = "import-msg";
   $("importMsg").innerHTML = "";
   $("importBtn").disabled = false;
@@ -1066,6 +1210,7 @@ async function importPaper(){
   let name = $("importName").value.trim();
   let description = $("importDesc").value.trim();
   let questions;
+  let category = $("importCategory").value;
 
   if(Array.isArray(data)){
     questions = data;
@@ -1073,6 +1218,7 @@ async function importPaper(){
     questions = data.questions;
     if(!name && typeof data.name === "string") name = data.name.trim();
     if(!description && typeof data.description === "string") description = data.description.trim();
+    if(!category && typeof data.category === "string") category = data.category.trim();
   } else {
     showImportMsg("文件格式不正确：需要题目数组，或包含 questions 数组的对象。", false);
     return;
@@ -1087,7 +1233,7 @@ async function importPaper(){
     const res = await fetch("/api/papers/import", {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({ name, description, questions })
+      body: JSON.stringify({ name, description, category: category || undefined, questions })
     });
     const payload = await res.json().catch(()=>({}));
     if(!res.ok){
@@ -1917,9 +2063,16 @@ async function showSummary(){
 }
 
 /* ================= 历史列表 ================= */
+function renderHistoryContext(){
+  const labels = [];
+  if(historyFilter) labels.push(historyFilter);
+  if(historyCategoryFilter) labels.push(historyCategoryFilter === UNCATEGORIZED_CATEGORY ? "未分类" : historyCategoryFilter);
+  $("navCtx").textContent = labels.length ? "答题历史：" + labels.join(" · ") : "";
+}
+
 async function loadHistory(){
   $("loadingMask").classList.remove("hidden");
-  $("navCtx").textContent = historyFilter ? "答题历史：" + historyFilter : "";
+  renderHistoryContext();
   try{
     const res = await fetch("/api/attempts");
     if(!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1938,20 +2091,40 @@ async function loadHistory(){
   }
 }
 
+function matchesHistoryCategory(category){
+  if(!historyCategoryFilter) return true;
+  const value = category || "";
+  return historyCategoryFilter === UNCATEGORIZED_CATEGORY ? !value : value === historyCategoryFilter;
+}
+
+
 function renderHistoryOptions(){
   const sel = $("historyPaperFilter");
   const seen = new Map();
-  const rows = Array.isArray(HISTORY_ROWS) ? HISTORY_ROWS : [];
+  const allRows = Array.isArray(HISTORY_ROWS) ? HISTORY_ROWS : [];
+  const rows = allRows.filter(a=>matchesHistoryCategory(a.paper_category));
   rows.forEach(a=>{
     const key = a.paper_name || "";
     if(!seen.has(key)){
-      seen.set(key, { name: a.paper_name || "（未记录套题）", deleted: !a.paper_exists, count: 0 });
+      seen.set(key, { name: a.paper_name || "（未记录套题）", category: a.paper_category || "", deleted: !a.paper_exists, count: 0 });
     }
     seen.get(key).count++;
   });
   // 从套题管理跳过来时，即使该套题暂无记录也要能显示筛选状态
   if(historyFilter && !seen.has(historyFilter)){
-    seen.set(historyFilter, { name: historyFilter, deleted: false, count: 0 });
+    const attempt = allRows.find(a=>(a.paper_name || "") === historyFilter);
+    const paper = PAPERS.find(p=>p.name === historyFilter);
+    const category = attempt ? attempt.paper_category || "" : paper ? paper.category || "" : "";
+    if(matchesHistoryCategory(category)){
+      seen.set(historyFilter, {
+        name: historyFilter,
+        category,
+        deleted: attempt ? !attempt.paper_exists : !paper,
+        count: 0
+      });
+    }else{
+      historyFilter = "";
+    }
   }
 
   sel.innerHTML = "";
@@ -1962,26 +2135,29 @@ function renderHistoryOptions(){
   seen.forEach((v, key)=>{
     const opt = document.createElement("option");
     opt.value = key;
-    opt.textContent = `${v.name}（${v.count}）${v.deleted ? " · 已删除" : ""}`;
+    opt.textContent = `${v.category || "未分类"} · ${v.name}（${v.count}）${v.deleted ? " · 已删除" : ""}`;
     sel.appendChild(opt);
   });
   sel.value = historyFilter;
+  $("historyCategoryFilter").value = historyCategoryFilter;
+  renderHistoryContext();
 }
 
 function renderHistoryList(){
   const box = $("historyList");
   const rows = Array.isArray(HISTORY_ROWS) ? HISTORY_ROWS : [];
-  const filtered = historyFilter
-    ? rows.filter(a => (a.paper_name || "") === historyFilter)
-    : rows;
+  const filtered = rows.filter(a=>{
+    if(historyFilter && (a.paper_name || "") !== historyFilter) return false;
+    return matchesHistoryCategory(a.paper_category);
+  });
 
-  $("historyCount").textContent = historyFilter
+  $("historyCount").textContent = historyFilter || historyCategoryFilter
     ? `筛选出 ${filtered.length} 条 / 共 ${rows.length} 条`
     : `共 ${rows.length} 条`;
 
   box.innerHTML = "";
   if(!filtered.length){
-    box.innerHTML = `<div class="empty-hint">${historyFilter ? "该套题暂无答题记录。" : "还没有答题记录，完成一次练习后会显示在这里。"}</div>`;
+    box.innerHTML = `<div class="empty-hint">${historyFilter || historyCategoryFilter ? "所选条件下暂无答题记录。" : "还没有答题记录，完成一次练习后会显示在这里。"}</div>`;
     return;
   }
 
@@ -1990,12 +2166,13 @@ function renderHistoryList(){
     div.className = "history-item";
     const unfinished = !a.finished_at;
     const name = a.paper_name || "（未记录套题）";
+    const categoryTag = a.paper_category ? `<span class="paper-category-tag">${esc(a.paper_category)}</span>` : "";
     const deletedTag = a.paper_exists ? "" : '<span class="tag-deleted">套题已删除</span>';
     // 未完成且套题仍存在的记录可以直接继续作答
     const canResume = unfinished && !!a.paper_exists;
     div.innerHTML = `
       <div class="row1">
-        <span class="name">${esc(name)}${deletedTag}${unfinished?'<span class="tag-unfinished">未完成</span>':''}</span>
+        <span class="name">${esc(name)}${categoryTag}${deletedTag}${unfinished?'<span class="tag-unfinished">未完成</span>':''}</span>
         <span class="score">${formatScore(a.total_score)} / ${formatScore(a.max_score)} 分</span>
       </div>
       <div class="meta">
@@ -2424,7 +2601,20 @@ $("navManage").addEventListener("click", async ()=>{
 
 $("historyPaperFilter").addEventListener("change", (e)=>{
   historyFilter = e.target.value;
-  $("navCtx").textContent = historyFilter ? "答题历史：" + historyFilter : "";
+  renderHistoryContext();
+  renderHistoryList();
+});
+$("paperCategoryFilter").addEventListener("change", (e)=>{
+  paperCategoryFilter = e.target.value;
+  renderPaperList();
+});
+$("manageCategoryFilter").addEventListener("change", (e)=>{
+  manageCategoryFilter = e.target.value;
+  renderManageGrid(MANAGE_PAPERS);
+});
+$("historyCategoryFilter").addEventListener("change", (e)=>{
+  historyCategoryFilter = e.target.value;
+  renderHistoryOptions();
   renderHistoryList();
 });
 $("wrongFilterSelect").addEventListener("change", (e)=>{

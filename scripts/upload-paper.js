@@ -5,6 +5,7 @@ const path = require("path");
 
 const DEFAULT_BASE_URL = "https://express-5tx0-349536-13-1534869626.sh.run.tcloudbase.com";
 const BODY_LIMIT = 8 * 1024 * 1024; // server.js: express.json({ limit: "8mb" })
+const PAPER_CATEGORIES = ["进阶版", "高阶版", "冲刺", "真题"];
 
 function usage() {
   console.log(`用法：
@@ -13,6 +14,7 @@ function usage() {
 选项：
   --name <名称>          套题名称；文件为 { name, ... } 对象时可省略
   --description <描述>   套题描述；文件里有 description 时以本参数为准
+  --category <分类>      分类：${PAPER_CATEGORIES.join(" / ")}；不指定则保留原分类
   --base-url <地址>      线上服务地址，默认 ${DEFAULT_BASE_URL}
                          （也可用环境变量 EDUQUIZ_BASE_URL）
   --timeout <秒>         请求超时，默认 120
@@ -25,7 +27,7 @@ function usage() {
   EDUQUIZ_BASE_URL=http://127.0.0.1:3000 node scripts/upload-paper.js /tmp/paper.json --name "本地测试"
 
 说明：
-  - 题目文件可以是题目数组，也可以是 { name, description, questions } 对象。
+  - 题目文件可以是题目数组，也可以是 { name, description, category, questions } 对象。
   - 调用的是 POST /api/papers/import；同名套题会覆盖题目，历史快照不受影响。
   - 请求体上限 8MB，超限会被服务端拒绝。`);
 }
@@ -39,7 +41,7 @@ function parseArgs(argv) {
   const opts = {
     file: null,
     name: null,
-    description: null,
+    category: null,
     baseUrl: process.env.EDUQUIZ_BASE_URL || DEFAULT_BASE_URL,
     timeoutSeconds: 120,
     dryRun: false,
@@ -73,6 +75,12 @@ function parseArgs(argv) {
       case "--description": {
         const pick = takeValue(key, inlineValue, argv, i);
         opts.description = pick.value;
+        i = pick.index;
+        break;
+      }
+      case "--category": {
+        const pick = takeValue(key, inlineValue, argv, i);
+        opts.category = pick.value;
         i = pick.index;
         break;
       }
@@ -119,15 +127,16 @@ function readSource(file) {
 }
 
 function normalizeSource(source, file) {
-  if (Array.isArray(source)) return { name: "", description: "", questions: source };
+  if (Array.isArray(source)) return { name: "", description: "", category: "", questions: source };
   if (source && typeof source === "object") {
     return {
       name: typeof source.name === "string" ? source.name : "",
       description: typeof source.description === "string" ? source.description : "",
+      category: typeof source.category === "string" ? source.category : "",
       questions: source.questions,
     };
   }
-  fail(`题目文件格式不对：${file} 应为题目数组或 { name, description, questions } 对象`);
+  fail(`题目文件格式不对：${file} 应为题目数组或 { name, description, category, questions } 对象`);
 }
 
 function countByType(questions) {
@@ -158,6 +167,7 @@ function describePayload(payload, bytes) {
     `套题名称：${payload.name}`,
     `套题描述：${payload.description || "（空）"}`,
     `题目数量：${payload.questions.length}`,
+    `套题分类：${payload.category || "（沿用原分类 / 新建时未分类）"}`,
     `题目构成：${countByType(payload.questions)}`,
     `满分合计：${total}`,
     `请求体大小：${(bytes / 1024).toFixed(1)} KB`,
@@ -183,13 +193,18 @@ async function main() {
 
   const name = String(opts.name != null ? opts.name : normalized.name).trim();
   const description = String(opts.description != null ? opts.description : normalized.description);
+  const category = String(opts.category != null ? opts.category : normalized.category).trim();
   if (!name) fail("缺少套题名称（用 --name 指定，或文件里提供 name）");
   if ([...name].length > 100) fail("套题名称过长（最多 100 字）");
+  if (category && !PAPER_CATEGORIES.includes(category)) {
+    fail(`分类必须是：${PAPER_CATEGORIES.join(" / ")}`);
+  }
   if (!Array.isArray(normalized.questions) || normalized.questions.length === 0) {
     fail("题目数组（questions）为空或不是数组");
   }
 
   const payload = { name, description, questions: normalized.questions };
+  if (category) payload.category = category;
   const body = JSON.stringify(payload);
   const bytes = Buffer.byteLength(body);
   if (bytes > BODY_LIMIT) {
@@ -252,7 +267,7 @@ async function main() {
   }
 
   console.log(
-    `✓ 导入成功：${data.name}（paperId=${data.paperId}，${data.created ? "新建套题" : "覆盖同名套题"}，${data.questionCount} 题）`
+    `✓ 导入成功：${data.name}（paperId=${data.paperId}，${data.created ? "新建套题" : "覆盖同名套题"}，${data.questionCount} 题，${data.category || "未分类"}）`
   );
 }
 

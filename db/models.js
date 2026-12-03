@@ -14,6 +14,7 @@ const Paper = sequelize.define("Paper", {
   id: { type: DataTypes.INTEGER.UNSIGNED, primaryKey: true, autoIncrement: true },
   name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
   description: { type: DataTypes.TEXT, allowNull: true },
+  category: { type: DataTypes.STRING(32), allowNull: true },
   created_at: timestamp(),
 }, {
   tableName: "papers",

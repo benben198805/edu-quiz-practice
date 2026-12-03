@@ -32,7 +32,8 @@
 │   ├── V2__seed_papers.sql   旧库导出：20 套题、1800 题
 │   ├── V3__seed_attempts.sql 旧库导出：4 次历史、360 条作答快照
 │   ├── V4__add_case_material.sql 案例分析题：questions/answers 增加 material 列
-│   └── V5__add_wrong_questions.sql 错题集与随机练习会话，并回填已完成历史错题
+│   ├── V5__add_wrong_questions.sql 错题集与随机练习会话，并回填已完成历史错题
+│   └── V6__add_paper_category.sql 试卷分类字段与旧数据回填
 ├── scripts/migrate.js        迁移执行器（migrate / --status）
 ├── scripts/upload-paper.js   线上导入题目（POST /api/papers/import）
 ├── public/index.html         唯一前端文件：样式、页面、全部交互
@@ -110,7 +111,7 @@ SKIP_MIGRATE=1 ./restart.sh
 
 |表|说明|
 |---|---|
-|`papers`|套题，`name` 唯一|
+|`papers`|套题，`name` 唯一，`category` 可空（进阶版/高阶版/冲刺/真题）|
 |`questions`|套题题目，`UNIQUE(paper_id, seq)`，随套题级联删除|
 |`attempts`|一次练习，带 `paper_id` 与 `paper_name` 快照|
 |`answers`|一次作答，**同时保存完整题目快照**（seq/type/score/material/stem/options/answer/analysis）|
@@ -134,26 +135,27 @@ SKIP_MIGRATE=1 ./restart.sh
 
 ## 核心功能
 
-- **套题列表**：响应式卡片网格铺满内容区、不分页，卡片显示题数与满分。
+- **套题列表**：按分类分组展示并可筛选；未分类单独展示，卡片显示题数与满分。
 - **答题**：逐题作答，支持判断题/单选题/多项选择题/案例分析题；案例分析题先显示 `material` 案例材料再显示题干，作答可多选（正确答案允许只有 1 个）。键盘 `A~E` 选择、`Enter` 提交/下一题；侧边题号总览用颜色标识对错，点击题号可跳转任意题目，已作答题目可「重新作答本题」，重复提交按 `(attempt_id, seq)` 覆盖，成绩与历史以最新一次为准。
 - **结果页**：总分、按题型统计、逐题回顾，可按全部/正确/错误筛选，导出 PDF（浏览器打印）。
-- **答题历史**：按套题下拉筛选（客户端筛选，选项带次数，已删套题标注），可查看任意历史详情、删除单条记录；未完成（`finished_at` 为空）且套题仍存在的记录显示「继续作答」，恢复已提交题目的选项与得分后接着答，结束后写回同一条记录。首次提交作答才创建记录，未答则不留痕。
+- **答题历史**：按分类和套题筛选（下拉显示类别、次数，已删套题标注），历史卡片展示当前套题分类；可查看任意历史详情、删除单条记录；未完成（`finished_at` 为空）且套题仍存在的记录显示「继续作答」，恢复已提交题目的选项与得分后接着答，结束后写回同一条记录。首次提交作答才创建记录，未答则不留痕。
 - **错题集**：结束整套练习时，把已作答且判错的题写入错题集（未作答不收录），保留选项、上次错选、来源套题、错误次数。可按待复习/已掌握筛选；「随机重做错题」把所有待复习错题洗牌后逐题作答，答对立即标记「已掌握」并排除出后续抽取，答错次数 +1；练习进度落库，可中断续做，但不进入答题历史。
-- **套题管理**：卡片显示题数/满分/答题次数（点击次数跳转该套题历史）；「＋ 导入套题」弹窗导入 JSON；「查看题目」为只读详情（可按题型筛选，正确答案高亮）；「删除套题」二次确认并提示历史保留。
+- **套题管理**：按分类分组和筛选，可直接修改每套题分类；卡片显示题数/满分/答题次数（点击次数跳转该套题历史）；「＋ 导入套题」弹窗导入 JSON 并可选分类；「查看题目」为只读详情（可按题型筛选，正确答案高亮）；「删除套题」二次确认并提示历史保留。
 
 ## API
 
 |方法|路径|说明|
 |---|---|---|
 |GET|`/api/health`|数据库连通性检查，云托管探针可用|
-|GET|`/api/papers`|套题列表，含 `question_count`、`max_score`、`attempt_count`、`last_attempt_at`|
+|GET|`/api/papers`|套题列表，含 `category`、`question_count`、`max_score`、`attempt_count`、`last_attempt_at`|
 |GET|`/api/papers/:id/questions`|某套题全部题目（解析后的 options/answer），管理页详情复用|
-|POST|`/api/papers/import`|导入 `{ name, description, questions }`，同名覆盖|
+|POST|`/api/papers/import`|导入 `{ name, description, category?, questions }`，同名覆盖；不提供分类时保留同名试卷原分类|
+|PATCH|`/api/papers/:id/category`|设置或清除套题分类（仅支持进阶版/高阶版/冲刺/真题）|
 |DELETE|`/api/papers/:id`|删除套题（历史与错题快照保留）|
 |POST|`/api/attempts`|开始练习，返回 `attemptId`、`maxScore`|
 |POST|`/api/attempts/:id/answers`|提交单题，同时写入题目快照|
 |POST|`/api/attempts/:id/finish`|结束练习并收集本次已答错题（重复调用不重复计数）|
-|GET|`/api/attempts`|全部历史（不截断），含 `paper_exists`|
+|GET|`/api/attempts`|全部历史（不截断），含 `paper_exists`、当前 `paper_category`|
 |GET|`/api/attempts/:id`|历史详情，纯读快照；附 `paper_exists`、`current_paper_id`（继续作答时按它重新拉题）|
 |DELETE|`/api/attempts/:id`|删除一条历史及其作答|
 |GET|`/api/wrong-questions`|错题列表、待复习/已掌握统计、可续做的练习会话|
@@ -166,7 +168,7 @@ SKIP_MIGRATE=1 ./restart.sh
 
 - 源文件：`papers_data/paper-NN.json`（进阶版 01–15 每套 90 题，16–20 每套 98 题）与 `papers_data/paper-high-NN.json`（高阶版 01–05，每套 98 题）；命名对应「第 N 套」或「高阶版第 N 套」。
 - 进阶版 16–20 与高阶版末尾 8 题为案例分析题：`type: "case"`，每题自带 `material` 案例材料（同一材料可被多题复用），作答可多选，正确答案允许只有 1 个。进阶版案例分析题的原始片段保存在 `papers_data/case-16.json` … `case-20.json`，已合并进对应 `paper-NN.json`（seq 91–98，满分 100）。
-- 结构：题目数组；也接受 `{ name, description, questions }` 对象。
+- 结构：题目数组；也接受 `{ name, description, category?, questions }` 对象，`category` 可选值为进阶版/高阶版/冲刺/真题；同名导入未提供分类时保留原分类，新建套题则保持未分类。
 - 单题字段：
 
 ```json
@@ -184,7 +186,7 @@ SKIP_MIGRATE=1 ./restart.sh
 - 导入校验（`server.js` 的 `normalizeQuestions()`）：`type` 四选一；`score` 非负数字；`stem` 非空；`case` 必须提供非空 `material`；至少 2 个选项且字母不重复；`answer` 非空、必须是已有选项；判断/单选恰好 1 个正确答案，多选至少 2 个，案例分析至少 1 个。不通过返回 400 + 逐条错误，事务回滚、不落库。
 - 导入后题号按数组顺序重排为 `seq = 1..N`。
 - 所有套题通过「套题管理 → 导入套题」或线上导入脚本入库；`papers_data/` 只是源文件存档，服务不会自动扫描。重名导入会按 seq 覆盖该套题题目，历史快照不受影响。
-- 线上导入脚本：`npm run paper:upload -- papers_data/paper-21.json --name "第 21 套" [--description "…"] [--dry-run]`。直接调用线上 `POST /api/papers/import`，默认地址为 `https://express-5tx0-349536-13-1534869626.sh.run.tcloudbase.com`，可用 `--base-url` 或 `EDUQUIZ_BASE_URL` 覆盖；名称/描述也可写在 JSON 对象的 `name`/`description` 字段。请求体上限 8MB。
+- 线上导入脚本：`npm run paper:upload -- papers_data/paper-21.json --name "第 21 套" [--category "进阶版"] [--description "…"] [--dry-run]`。直接调用线上 `POST /api/papers/import`，默认地址为 `https://express-5tx0-349536-13-1534869626.sh.run.tcloudbase.com`，可用 `--base-url` 或 `EDUQUIZ_BASE_URL` 覆盖；名称/描述/分类也可写在 JSON 对象的 `name`/`description`/`category` 字段。请求体上限 8MB。
 
 ## 运维
 
